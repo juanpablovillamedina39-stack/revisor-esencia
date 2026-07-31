@@ -166,29 +166,67 @@ function resumen() {
 
 /* ═════════════════ 3 · PARSER DEL GUION (.docx / texto) ═════════════════ */
 
-const RE_CLIP = /^CLIP\s*(\d{1,3})\s*[—–\-:.]?\s*(.*)$/i;
-const RE_SECC = /^([A-Z])\)\s*(.+)$/;
-const RE_NUM  = /^(\d{1,3})[.)]\s+(.*)$/;
+/* Cabecera de clip. Acepta: «CLIP 01 — Título», «Clip 1», «REEL 03:», «VIDEO 5»,
+   «#07 Título» y también «07 — Título» (número + guion + título corto). */
+const RE_CLIP_PAL = /^(?:CLIP|CLIPS|REEL|REELS|V[IÍ]DEO|VIDEO|CORTE|CAP|CAP[IÍ]TULO)\s*[#nN°º.:\-]*\s*(\d{1,3})\s*[—–\-:.·)]?\s*(.*)$/i;
+const RE_CLIP_NUM = /^#?\s*(\d{1,3})\s*[—–]\s*(.+)$/;   // «07 — Título» (guion largo: no es lista)
+const RE_SECC = /^([A-Z])\s*[).:]\s*(.+)$/;
+const RE_NUM  = /^(\d{1,3})\s*[.)\-]\s+(.*)$/;
+
+/** ¿Esta línea abre un clip nuevo? Devuelve {num, titulo} o null. */
+function cabeceraDeClip(L) {
+  let m = L.match(RE_CLIP_PAL);
+  if (m) return { num: parseInt(m[1], 10), titulo: (m[2] || '').trim() };
+  m = L.match(RE_CLIP_NUM);
+  // «07 — Título» solo cuenta si el título es corto (si no, es una frase de guion)
+  if (m && m[2].trim().length <= 90 && !/[.;]$/.test(m[2].trim())) {
+    return { num: parseInt(m[1], 10), titulo: m[2].trim() };
+  }
+  return null;
+}
+
+/** ¿Esta línea abre la sección del guion final? */
+function esInicioGuion(L) {
+  const b = sinTilde(L.toLowerCase()).replace(/\s+/g, ' ').trim();
+  return /^b\s*[).:]/.test(b) && /orden/.test(b)
+      || /^orden (final )?(del|de) (video|vid)/.test(b)
+      || /^orden final/.test(b)
+      || /^guion final/.test(b)
+      || /^montaje final/.test(b);
+}
+function esOtraSeccion(L) {
+  const b = sinTilde(L.toLowerCase()).replace(/\s+/g, ' ').trim();
+  return /^a\s*[).:]/.test(b) && /frases|cortar/.test(b)
+      || /^frases a cortar/.test(b)
+      || /^c\s*[).:]\s*titulo/.test(b)
+      || /^d\s*[).:]\s*descripcion/.test(b)
+      || /^descripcion\b/.test(b)
+      || /^titulo\b/.test(b)
+      || /^hashtags?\b/.test(b);
+}
 
 /**
  * Convierte el texto plano del documento en clips.
  * Solo interesa el bloque "B) Orden final del vídeo": es el guion real del clip.
  */
 function parsearGuion(textoPlano) {
-  const lineas = textoPlano.split(/\r?\n/).map(l => l.replace(/\u00a0/g, ' ').trim());
+  const lineas = String(textoPlano || '').split(/\r?\n/)
+    .map(l => l.replace(/ /g, ' ').replace(/[ \t]+/g, ' ').trim());
   const clips = [];
+  const diag = { cabeceras: 0, conSeccionB: 0, sinSeccionB: 0, modo: '' };
   let actual = null, seccion = null;
 
   for (let i = 0; i < lineas.length; i++) {
     const L = lineas[i];
     if (!L) continue;
 
-    const mClip = L.match(RE_CLIP);
-    if (mClip) {
+    const cab = cabeceraDeClip(L);
+    if (cab) {
+      diag.cabeceras++;
       actual = {
-        num: parseInt(mClip[1], 10),
-        titulo: (mClip[2] || '').trim() || ('Clip ' + mClip[1]),
-        meta: '', guion: [], frasesCorte: [], descripcion: []
+        num: cab.num,
+        titulo: cab.titulo || ('Clip ' + cab.num),
+        meta: '', guion: [], frasesCorte: [], descripcion: [], teniaSeccionB: false
       };
       clips.push(actual);
       seccion = 'cabecera';
@@ -196,28 +234,29 @@ function parsearGuion(textoPlano) {
     }
     if (!actual) continue;
 
-    const mSecc = L.match(RE_SECC);
-    if (mSecc) {
-      const letra = mSecc[1].toUpperCase();
-      const cuerpo = mSecc[2].toLowerCase();
-      if (letra === 'B' || /orden final/.test(cuerpo))      seccion = 'guion';
-      else if (letra === 'A' || /frases a cortar/.test(cuerpo)) seccion = 'cortes';
-      else if (letra === 'C' || /^t[ií]tulo/.test(cuerpo))  seccion = 'titulo';
-      else if (letra === 'D' || /descripci/.test(cuerpo))   seccion = 'descripcion';
-      else seccion = 'otra';
+    if (esInicioGuion(L)) { seccion = 'guion'; actual.teniaSeccionB = true; continue; }
+    if (esOtraSeccion(L)) {
+      const b = sinTilde(L.toLowerCase());
+      seccion = /frases|cortar|^a\s*[).:]/.test(b) ? 'cortes'
+              : /titulo/.test(b) ? 'titulo'
+              : /descripcion|hashtag/.test(b) ? 'descripcion' : 'otra';
       continue;
     }
+    const mSecc = L.match(RE_SECC);
+    if (mSecc && mSecc[2].length < 60) { seccion = 'otra'; continue; }
 
-    if (seccion === 'cabecera' && !actual.meta) { actual.meta = L; continue; }
+    if (seccion === 'cabecera') {
+      // linea de metadatos (categoria - bloque - duracion), o el guion empieza suelto
+      if (!actual.meta && /·|\|/.test(L) && L.length < 130) { actual.meta = L; continue; }
+      seccion = 'guion';
+    }
 
     if (seccion === 'guion') {
       const mNum = L.match(RE_NUM);
-      if (mNum) {
-        actual.guion.push(mNum[2].trim());
-      } else if (actual.guion.length && !/^[A-Z]\)/.test(L) && !/^#/.test(L)) {
-        // continuación de la frase anterior (párrafo partido en el .docx)
-        actual.guion[actual.guion.length - 1] += ' ' + L;
-      }
+      if (mNum) actual.guion.push(mNum[2].trim());
+      else if (/^[·•\-–—*]\s+/.test(L)) actual.guion.push(L.replace(/^[·•\-–—*]\s+/, '').trim());
+      else if (actual.guion.length) actual.guion[actual.guion.length - 1] += ' ' + L;
+      else actual.guion.push(L);
       continue;
     }
 
@@ -231,7 +270,34 @@ function parsearGuion(textoPlano) {
     if (seccion === 'descripcion') { actual.descripcion.push(L); continue; }
   }
 
-  return clips.filter(c => c.guion.length > 0 || c.frasesCorte.length > 0);
+  // ── PLAN B: no se reconoció ninguna cabecera de clip ───────────────
+  // Se parte por líneas en blanco; cada bloque de texto pasa a ser un clip.
+  if (!clips.length) {
+    const bloques = String(textoPlano || '').split(/\n\s*\n/)
+      .map(b => b.trim()).filter(b => b.replace(/\s+/g, ' ').length > 25);
+    bloques.forEach((b, i) => {
+      const ls = b.split(/\r?\n/).map(x => x.replace(/ /g, ' ').trim()).filter(Boolean);
+      const frases = [];
+      ls.forEach(l => {
+        if (esInicioGuion(l) || esOtraSeccion(l)) return;
+        if (cabeceraDeClip(l)) return;
+        const m = l.match(RE_NUM);
+        frases.push(m ? m[2].trim() : l.replace(/^[·•\-–—*]\s+/, '').trim());
+      });
+      if (frases.join(' ').length > 25) clips.push({
+        num: i + 1, titulo: 'Bloque ' + (i + 1), meta: '',
+        guion: frases, frasesCorte: [], descripcion: [], teniaSeccionB: false
+      });
+    });
+    diag.modo = clips.length ? 'bloques' : 'nada';
+  } else {
+    diag.modo = 'cabeceras';
+  }
+
+  const buenos = clips.filter(c => c.guion.length > 0 || c.frasesCorte.length > 0);
+  buenos.forEach(c => { if (c.teniaSeccionB) diag.conSeccionB++; else diag.sinSeccionB++; });
+  buenos.diagnostico = diag;
+  return buenos;
 }
 
 function leerDocx(archivo) {
@@ -614,8 +680,17 @@ function recibirDocPegado() {
   const texto = $('#pegado-doc').value;
   if (!texto.trim()) { toast('Pega primero el texto', 'mal'); return; }
   const clips = parsearGuion(texto);
-  if (!clips.length) { toast('No se reconoció ningún CLIP en ese texto', 'mal'); return; }
+  if (!clips.length) {
+    $('#res-doc').classList.remove('oculto');
+    $('#res-doc').innerHTML =
+      '<div class="rc-nota" style="color:var(--rojo)"><b>No se reconoció ningún clip en ese texto.</b><br>' +
+      'Deja una <b>línea en blanco</b> entre el guion de un reel y el del siguiente, o empieza cada uno con ' +
+      '<code>CLIP 01</code>, <code>CLIP 03</code>… Con cualquiera de las dos cosas funciona.</div>';
+    toast('No se reconoció ningún clip en ese texto', 'mal');
+    return;
+  }
   M.guion = { archivo: 'texto pegado', clips };
+  M.asignacion = null;
   $('#res-doc').classList.remove('oculto');
   pintarResumenDoc();
   revisarMontaje();
@@ -623,11 +698,18 @@ function recibirDocPegado() {
 
 function pintarResumenDoc() {
   const c = M.guion.clips;
+  const d = c.diagnostico || {};
   const sinGuion = c.filter(x => !x.guion.length);
+  const frases = c.reduce((a, x) => a + x.guion.length, 0);
   $('#res-doc').innerHTML =
-    `<div class="rc-titulo">✓ ${c.length} clips leídos de <span class="rc-tag">${esc(M.guion.archivo)}</span></div>
-     <div class="rc-lista">${c.map(x => `<span class="rc-tag${x.guion.length ? '' : ' mal'}">CLIP ${String(x.num).padStart(2,'0')}</span>`).join('')}</div>
-     ${sinGuion.length ? `<div class="rc-nota" style="color:var(--ambar)">⚠ ${sinGuion.length} clip(s) sin bloque «Orden final del vídeo»: se podrán revisar, pero sin comparación automática.</div>` : ''}`;
+    `<div class="rc-titulo">✓ ${c.length} clips leídos · ${frases} frases de guion
+       <span class="rc-tag">${esc(M.guion.archivo)}</span></div>
+     ${d.modo === 'bloques'
+        ? '<div class="rc-nota" style="color:var(--ambar)">No había cabeceras «CLIP nn», así que se separó por líneas en blanco: un bloque = un reel. Comprueba abajo que el emparejado sea el correcto.</div>'
+        : ''}
+     <div class="rc-lista">${c.map(x => `<span class="rc-tag${x.guion.length ? '' : ' mal'}">${d.modo === 'bloques' ? 'B' : 'CLIP '}${String(x.num).padStart(2,'0')} · ${x.guion.length}f</span>`).join('')}</div>
+     ${sinGuion.length ? `<div class="rc-nota" style="color:var(--ambar)">⚠ ${sinGuion.length} clip(s) sin frases de guion.</div>` : ''}`;
+  $('#res-doc').classList.remove('oculto');
   $('#paso-doc').classList.add('listo');
   $('#check-doc').textContent = '●';
 }
@@ -643,6 +725,7 @@ function recibirSrt(archivos) {
         M.srts[n] = r;
         M.nombresSrt[n] = r.nombre;
       });
+      M.asignacion = null;
       pintarResumenSrt();
       revisarMontaje();
     })
@@ -691,64 +774,188 @@ function recibirVideo(archivos) {
 }
 
 function revisarMontaje() {
-  const hayDoc = !!M.guion;
-  const haySrt = Object.keys(M.srts).some(k => !k.startsWith('?'));
+  const hayDoc = !!(M.guion && M.guion.clips.length);
+  const haySrt = Object.keys(M.srts).some(k => !String(k).startsWith('?'));
   const aviso = $('#montaje-aviso');
   const cliente = $('#in-cliente').value.trim();
   $('#paso-datos').classList.toggle('listo', !!cliente);
   $('#check-datos').textContent = cliente ? '●' : '○';
 
-  if (!hayDoc || !haySrt) {
+  if (!haySrt) {
     aviso.className = 'aviso';
-    aviso.textContent = !hayDoc ? 'Falta el documento con los guiones.' : 'Faltan los archivos .srt.';
+    aviso.textContent = 'Faltan los archivos .srt de los reels.';
     $('#btn-empezar').disabled = true;
     $('#tabla-emparejado').classList.add('oculto');
     return;
   }
 
   const filas = emparejar();
-  const conSrt = filas.filter(f => f.srt).length;
+  const conGuion = filas.filter(f => f.clip).length;
   const conVid = filas.filter(f => f.video).length;
   aviso.className = 'aviso ok';
-  aviso.textContent = `${conSrt} de ${filas.length} clips tienen subtítulo · ${conVid} tienen video. Todo listo.`;
-  $('#btn-empezar').disabled = conSrt === 0;
+  aviso.innerHTML = `<b>${filas.length}</b> reels cargados · <b>${conGuion}</b> con guion asignado · ` +
+    `<b>${conVid}</b> con video.` +
+    (hayDoc ? '' : ' <span style="color:var(--ambar)">Sin documento de guiones: se revisará solo la ortografía.</span>');
+  $('#btn-empezar').disabled = false;
   pintarEmparejado(filas);
 }
 
+/* ── Emparejado inteligente ────────────────────────────────────────────────
+   El documento suele numerar los clips salteados (01, 03, 05, 08…) mientras que
+   los reels exportados van seguidos (reel01, reel02, reel03…). Por eso el número
+   NO basta: se compara el CONTENIDO de cada .srt con el de cada guion.          */
+
+const VACIAS = new Set(('de la el que y a en los las un una es se no por con para su al lo como ' +
+  'mas pero sus le ya o este si porque esta entre cuando muy sin sobre tambien me hasta hay donde ' +
+  'quien desde todo nos durante todos uno les ni contra otros ese eso ante ellos esto mi antes ' +
+  'algunos yo otro otras otra tanto esa estos mucho quienes nada muchos cual poco ella estar estas ' +
+  'algunas algo nosotros mismo tiene tienen hacer hace puede pueden ser son era eran fue del').split(' '));
+
+/** Conjunto de palabras con carga de un texto: su "huella". */
+function firmaTexto(txt) {
+  const f = new Set();
+  palabrasDe(String(txt || '')).forEach(p => {
+    if (p.norm.length > 3 && !VACIAS.has(p.norm)) f.add(p.norm);
+  });
+  return f;
+}
+
+/** 0 a 1: cuánto se parecen dos huellas (contención del menor en el mayor). */
+function similitud(a, b) {
+  if (!a.size || !b.size) return 0;
+  let n = 0;
+  const [chico, grande] = a.size <= b.size ? [a, b] : [b, a];
+  chico.forEach(w => { if (grande.has(w)) n++; });
+  return n / chico.size;
+}
+
+/**
+ * Decide qué .srt corresponde a qué clip del guion.
+ * Devuelve { claveSrt: {ci, score, porNumero} } y deja fuera lo que no cuadra.
+ */
+function emparejarInteligente(clipsDoc, srts) {
+  const claves = Object.keys(srts).filter(k => srts[k] && srts[k].lineas && srts[k].lineas.length);
+  const firmasSrt = {}, firmasDoc = [];
+  claves.forEach(k => { firmasSrt[k] = firmaTexto(srts[k].lineas.map(l => l.texto).join(' ')); });
+  clipsDoc.forEach(c => { firmasDoc.push(firmaTexto(c.guion.join(' ') + ' ' + (c.frasesCorte || []).map(x => x.texto).join(' '))); });
+
+  const hayGuion = firmasDoc.some(f => f.size > 3);
+  const cand = [];
+  claves.forEach(k => {
+    const numSrt = numDeArchivo(srts[k].nombre != null ? srts[k].nombre : String(k));
+    clipsDoc.forEach((c, ci) => {
+      const sc = hayGuion ? similitud(firmasDoc[ci], firmasSrt[k]) : 0;
+      const porNumero = (numSrt != null && numSrt === c.num);
+      cand.push({ k, ci, score: sc, porNumero, peso: sc + (porNumero ? 0.12 : 0) });
+    });
+  });
+  cand.sort((a, b) => b.peso - a.peso);
+
+  const asign = {}, usadosC = new Set(), usadosK = new Set();
+  cand.forEach(x => {
+    if (usadosK.has(x.k) || usadosC.has(x.ci)) return;
+    if (!hayGuion) { if (!x.porNumero) return; }
+    else if (x.score < 0.34 && !(x.porNumero && x.score >= 0.15)) return;
+    asign[x.k] = { ci: x.ci, score: x.score, porNumero: x.porNumero };
+    usadosK.add(x.k); usadosC.add(x.ci);
+  });
+  return asign;
+}
+
+/** Construye las filas del montaje a partir de la asignación vigente. */
 function emparejar() {
-  const nums = new Set();
-  (M.guion ? M.guion.clips : []).forEach(c => nums.add(c.num));
-  Object.keys(M.srts).forEach(k => { if (!k.startsWith('?')) nums.add(Number(k)); });
-  return Array.from(nums).sort((a, b) => a - b).map(n => ({
-    num: n,
-    clip: (M.guion ? M.guion.clips : []).find(c => c.num === n) || null,
-    srt: M.srts[n] || null,
-    video: M.videos[n] || null
-  }));
+  const claves = Object.keys(M.srts).filter(k => !String(k).startsWith('?'));
+  claves.sort((a, b) => (Number(a) || 0) - (Number(b) || 0));
+  const clipsDoc = M.guion ? M.guion.clips : [];
+
+  if (!M.asignacion) M.asignacion = emparejarInteligente(clipsDoc, M.srts);
+
+  const filas = claves.map(k => {
+    const a = M.asignacion[k];
+    const clip = (a && clipsDoc[a.ci]) ? clipsDoc[a.ci] : null;
+    const numArchivo = numDeArchivo(M.srts[k].nombre || String(k));
+    return {
+      clave: k,
+      numArchivo: numArchivo != null ? numArchivo : Number(k),
+      clip, ci: a ? a.ci : null,
+      score: a ? a.score : 0,
+      porNumero: a ? a.porNumero : false,
+      srt: M.srts[k],
+      video: M.videos[k] || (numArchivo != null ? M.videos[numArchivo] : null)
+    };
+  });
+  // clips del guion que se quedaron sin subtítulo
+  const asignados = new Set(Object.values(M.asignacion).map(a => a.ci));
+  filas.huerfanos = clipsDoc.map((c, i) => i).filter(i => !asignados.has(i)).map(i => clipsDoc[i]);
+  return filas;
+}
+
+function etiquetaConfianza(f) {
+  if (!f.clip) return '<span class="conf nula">sin guion</span>';
+  const p = Math.round(f.score * 100);
+  if (f.score >= 0.6) return `<span class="conf alta">${p}% seguro</span>`;
+  if (f.score >= 0.34) return `<span class="conf media">${p}% probable</span>`;
+  if (f.porNumero) return '<span class="conf media">por número</span>';
+  return `<span class="conf baja">${p}% dudoso</span>`;
 }
 
 function pintarEmparejado(filas) {
   const t = $('#tabla-emparejado');
+  const clipsDoc = M.guion ? M.guion.clips : [];
+  const opciones = ci => clipsDoc.map((c, i) =>
+    `<option value="${i}"${i === ci ? ' selected' : ''}>CLIP ${String(c.num).padStart(2, '0')} — ${esc(c.titulo).slice(0, 46)}</option>`
+  ).join('');
+
+  const dudosas = filas.filter(f => !f.clip || f.score < 0.34).length;
   t.classList.remove('oculto');
-  t.innerHTML = `<h3>Emparejado automático</h3>
-    <table class="tabla">
-      <thead><tr><th>Clip</th><th>Título del guion</th><th>Guion</th><th>Subtítulo</th><th>Video</th></tr></thead>
+  t.innerHTML = `<h3>Emparejado de cada reel con su guion
+      ${dudosas ? `<span class="emp-alerta">${dudosas} sin confirmar</span>` : '<span class="emp-ok">todo cuadra</span>'}</h3>
+    <p class="emp-ayuda">El sistema empareja comparando el <b>texto</b> del subtítulo con el del guion, no solo el número
+      (tu documento va salteado y los reels seguidos). Revisa la columna de la derecha y corrige lo que haga falta
+      con el desplegable. <b>Sin guion</b> también se puede revisar: solo pierde la comparación automática.</p>
+    <table class="tabla tabla-emp">
+      <thead><tr><th style="width:150px">Archivo</th><th style="width:64px">Líneas</th>
+        <th style="width:58px">Video</th><th style="width:104px">Confianza</th><th>Guion asignado</th></tr></thead>
       <tbody>${filas.map(f => `
-        <tr>
-          <td class="mono">${String(f.num).padStart(2, '0')}</td>
-          <td>${f.clip ? esc(f.clip.titulo) : '<span class="medio">— sin entrada en el documento —</span>'}</td>
-          <td class="${f.clip && f.clip.guion.length ? 'si' : 'medio'}">${f.clip && f.clip.guion.length ? f.clip.guion.length + ' frases' : 'no'}</td>
-          <td class="${f.srt ? 'si' : 'no'}">${f.srt ? f.srt.lineas.length + ' líneas' : 'falta'}</td>
+        <tr class="${f.clip ? '' : 'fila-sin'}">
+          <td class="mono">${esc(f.srt.nombre || ('srt ' + f.clave))}</td>
+          <td class="mono">${f.srt.lineas.length}</td>
           <td class="${f.video ? 'si' : 'medio'}">${f.video ? 'sí' : 'no'}</td>
+          <td>${etiquetaConfianza(f)}</td>
+          <td><select class="sel-emp" data-clave="${esc(f.clave)}">
+                <option value="">— sin guion (revisar solo el texto) —</option>
+                ${opciones(f.ci)}
+              </select></td>
         </tr>`).join('')}
-      </tbody></table>`;
+      </tbody></table>
+    ${filas.huerfanos && filas.huerfanos.length ? `<div class="emp-huerfanos">
+        <b>${filas.huerfanos.length} clip(s) del documento sin subtítulo asignado:</b>
+        ${filas.huerfanos.map(c => `<span class="rc-tag">CLIP ${String(c.num).padStart(2, '0')}</span>`).join('')}
+        <br><span class="pista">Si falta su .srt, cárgalo. Si sobra en el documento, no pasa nada.</span>
+      </div>` : ''}`;
+
+  $$('.sel-emp', t).forEach(sel => sel.addEventListener('change', e => {
+    const clave = e.target.dataset.clave;
+    const v = e.target.value;
+    if (v === '') { delete M.asignacion[clave]; }
+    else {
+      const ci = parseInt(v, 10);
+      // un guion solo puede estar en un reel: se lo quitamos a quien lo tuviera
+      Object.keys(M.asignacion).forEach(k => { if (k !== clave && M.asignacion[k].ci === ci) delete M.asignacion[k]; });
+      M.asignacion[clave] = { ci, score: 1, porNumero: false, manual: true };
+    }
+    revisarMontaje();
+  }));
 }
 
-function crearClip(fila) {
+function crearClip(fila, orden) {
+  const num = fila.clip ? fila.clip.num : fila.numArchivo;
   return {
-    id: 'c' + String(fila.num).padStart(3, '0'),
-    num: fila.num,
-    titulo: fila.clip ? fila.clip.titulo : 'Clip ' + fila.num,
+    id: 'c' + String(orden + 1).padStart(3, '0') + '_' + fila.clave,
+    clave: fila.clave,                       // clave del .srt/video de origen
+    num: num,
+    orden: orden + 1,
+    titulo: fila.clip ? fila.clip.titulo : ('Reel ' + String(fila.numArchivo).padStart(2, '0') + ' — sin guion'),
     meta: fila.clip ? (fila.clip.meta || '') : '',
     guion: fila.clip ? fila.clip.guion.slice() : [],
     srtArchivo: fila.srt ? fila.srt.nombre : null,
@@ -762,8 +969,8 @@ function crearClip(fila) {
 }
 
 function empezarRevision() {
-  const filas = emparejar().filter(f => f.srt);
-  if (!filas.length) { toast('No hay ningún clip con subtítulo', 'mal'); return; }
+  const filas = emparejar().filter(f => f.srt && f.srt.lineas.length);
+  if (!filas.length) { toast('No hay ningún reel con subtítulo', 'mal'); return; }
 
   S.proyecto = {
     id: idNuevo('p'),
@@ -771,13 +978,17 @@ function empezarRevision() {
     revisor: $('#in-revisor').value.trim() || 'Sin firmar',
     estilo:  $('#in-estilo').value,
     fecha:   $('#in-fecha').value || new Date().toISOString().slice(0, 10),
-    creado:  new Date().toISOString()
+    creado:  new Date().toISOString(),
+    tiposLibres: []
   };
   S.clips   = filas.map(crearClip);
   S.errores = [];
   S.actual  = 0;
   S.videos  = {};
-  Object.keys(M.videos).forEach(k => { S.videos[k] = M.videos[k]; });
+  S.clips.forEach(c => {
+    const v = M.videos[c.clave] || M.videos[numDeArchivo(c.srtArchivo || '') ];
+    if (v) { S.videos[c.id] = v; c.videoArchivo = v.nombre; }
+  });
 
   S.clips.forEach(c => { c.avisos = auditar(c); });
 
@@ -785,7 +996,41 @@ function empezarRevision() {
   irA('revision');
   pintarTodo();
   guardarSesion();
-  toast(`Revisión montada: ${S.clips.length} clips`, 'ok');
+  const sinGuion = S.clips.filter(c => !c.guion.length).length;
+  toast(`Revisión montada: ${S.clips.length} reels` + (sinGuion ? ` (${sinGuion} sin guion)` : ''), 'ok');
+}
+
+/** Borra todo y deja el sistema como recién abierto. */
+function nuevoProyecto(silencioso) {
+  if (!silencioso) {
+    const hay = S.proyecto && (S.errores.length || S.clips.some(c => c.estado !== 'pendiente'));
+    const aviso = hay
+      ? 'Vas a borrar la revisión en curso: ' + S.errores.length + ' errores anotados.\n\n' +
+        '¿Guardaste ya el reporte? Lo del registro histórico NO se borra.\n\n¿Empezar de cero igualmente?'
+      : '¿Vaciar todo lo cargado y empezar un proyecto nuevo?';
+    if (!confirm(aviso)) return;
+  }
+  Object.keys(M.videos).forEach(k => { try { URL.revokeObjectURL(M.videos[k].url); } catch (e) {} });
+  Object.keys(S.videos).forEach(k => { try { URL.revokeObjectURL(S.videos[k].url); } catch (e) {} });
+  M.guion = null; M.srts = {}; M.videos = {}; M.nombresSrt = {}; M.nombresVideo = {}; M.asignacion = null;
+  S.proyecto = null; S.clips = []; S.errores = []; S.actual = 0; S.videos = {};
+  S.lineaRef = null; S.filtro = 'todos'; S.busqueda = '';
+  try { localStorage.removeItem(LS_SESION); } catch (e) {}
+
+  ['res-doc', 'res-srt', 'res-video', 'tabla-emparejado'].forEach(id => {
+    const el = $('#' + id); el.classList.add('oculto'); el.innerHTML = '';
+  });
+  ['paso-doc', 'paso-srt', 'paso-video', 'paso-datos'].forEach(id => $('#' + id).classList.remove('listo'));
+  ['check-doc', 'check-srt', 'check-video', 'check-datos'].forEach(id => { $('#' + id).textContent = '○'; });
+  $('#pegado-doc').value = '';
+  $('#in-cliente').value = ''; $('#in-revisor').value = '';
+  $('#in-fecha').value = new Date().toISOString().slice(0, 10);
+  $('#cabecera-proyecto').classList.add('oculto');
+  const v = $('#video'); v.removeAttribute('src'); v.load();
+  habilitarPestanas();
+  irA('montaje');
+  revisarMontaje();
+  if (!silencioso) toast('Todo limpio. Puedes empezar un proyecto nuevo.', 'ok');
 }
 
 /* ═════════════════ 7 · NAVEGACIÓN ═════════════════ */
@@ -804,6 +1049,7 @@ function habilitarPestanas() {
   $$('.pest').forEach(p => {
     if (p.dataset.vista === 'revision' || p.dataset.vista === 'reporte') p.disabled = !S.proyecto;
   });
+  $('#btn-nuevo').classList.toggle('visible', !!(S.proyecto || M.guion || Object.keys(M.srts).length));
 }
 
 /* ═════════════════ 8 · PINTADO DE LA REVISIÓN ═════════════════ */
@@ -1009,7 +1255,7 @@ const V = { raf: null, lineaViva: -1 };
 
 function cargarVideo(c) {
   const v = $('#video'), sin = $('#sin-video');
-  const info = S.videos[c.num];
+  const info = S.videos[c.id];
   if (info) {
     if (v.src !== info.url) { v.src = info.url; v.load(); }
     v.classList.remove('oculto');
@@ -1511,7 +1757,10 @@ a **detectarlo** dos años antes`;
 function conectarEventos() {
 
   /* — pestañas — */
-  $$('.pest').forEach(p => p.addEventListener('click', () => { if (!p.disabled) irA(p.dataset.vista); }));
+  $$('.pest').forEach(p => p.addEventListener('click', () => {
+    if (p.id === 'btn-nuevo' || !p.dataset.vista) return;
+    if (!p.disabled) irA(p.dataset.vista);
+  }));
 
   /* — montaje — */
   conectarDrop('drop-doc', 'input-doc', recibirDoc, f => /\.docx$/i.test(f.name));
@@ -1521,6 +1770,7 @@ function conectarEventos() {
   $('#in-cliente').addEventListener('input', revisarMontaje);
   $('#btn-empezar').addEventListener('click', empezarRevision);
   $('#btn-demo').addEventListener('click', cargarDemo);
+  $('#btn-nuevo').addEventListener('click', () => nuevoProyecto(false));
   $('#in-fecha').value = new Date().toISOString().slice(0, 10);
 
   /* — lista de clips — */
@@ -1656,8 +1906,8 @@ function conectarEventos() {
   $('#input-video-clip').addEventListener('change', e => {
     const f = e.target.files[0]; if (!f) return;
     const c = clipActual();
-    if (S.videos[c.num]) URL.revokeObjectURL(S.videos[c.num].url);
-    S.videos[c.num] = { url: URL.createObjectURL(f), nombre: f.name };
+    if (S.videos[c.id]) { try { URL.revokeObjectURL(S.videos[c.id].url); } catch (er) {} }
+    S.videos[c.id] = { url: URL.createObjectURL(f), nombre: f.name };
     c.videoArchivo = f.name;
     cargarVideo(c); guardarSesion();
     e.target.value = '';
@@ -1678,11 +1928,26 @@ function conectarEventos() {
   $('#btn-sync-cero').addEventListener('click', () => setSync(0));
   $('#sync-valor').addEventListener('change', e => setSync(parseFloat(e.target.value) || 0));
   $('#btn-calibrar').addEventListener('click', () => {
-    const c = clipActual(); if (!c) return;
-    if (!v.src) { toast('Carga primero el video de este clip', 'mal'); return; }
-    if (S.lineaRef == null) { toast('Haz clic en el timecode de la línea que suena en ese punto', 'mal'); return; }
-    setSync(v.currentTime - c.lineas[S.lineaRef].inicio);
-    toast(`Sincronizado con la línea ${S.lineaRef + 1} · desfase ${c.sync.toFixed(2)}s`, 'ok');
+    const c = clipActual(); if (!c || !c.lineas.length) return;
+    if (!v.src) { toast('Carga primero el video de este clip para poder calibrar', 'mal'); return; }
+    let i = S.lineaRef;
+    if (i == null) {
+      // ninguna línea seleccionada: se usa la que corresponde al punto actual del video
+      const t = v.currentTime, sy = c.sync || 0;
+      for (let z = 0; z < c.lineas.length; z++) {
+        if (t >= c.lineas[z].inicio + sy - 0.05 && t <= c.lineas[z].fin + sy + 0.05) { i = z; break; }
+      }
+      if (i == null) {   // fuera de toda línea: la más cercana
+        let mejor = 0, dist = Infinity;
+        c.lineas.forEach((l, z) => { const d = Math.abs(l.inicio + sy - t); if (d < dist) { dist = d; mejor = z; } });
+        i = mejor;
+      }
+    }
+    setSync(v.currentTime - c.lineas[i].inicio);
+    S.lineaRef = i;
+    $$('.linea.seleccionada').forEach(x => x.classList.remove('seleccionada'));
+    const el = $('#linea-' + i); if (el) el.classList.add('seleccionada');
+    toast(`Anclado a la línea ${i + 1} ("${c.lineas[i].texto.replace(/\*\*/g, '').slice(0, 26)}…") · desfase ${(c.sync || 0).toFixed(2)}s`, 'ok');
   });
   $('#btn-sync-todos').addEventListener('click', () => {
     const c = clipActual(); if (!c) return;
@@ -1820,27 +2085,37 @@ function arrancar() {
   conectarEventos();
   bucleVideo();
 
-  // ¿había una sesión a medias?
   let previo = null;
   try { previo = JSON.parse(localStorage.getItem(LS_SESION) || 'null'); } catch (e) { previo = null; }
+
   if (previo && previo.proyecto && previo.clips && previo.clips.length) {
     const r = previo.resumen || {};
     const cuando = previo.actualizado ? new Date(previo.actualizado).toLocaleString('es-ES') : '';
-    const aviso = $('#montaje-aviso');
-    aviso.className = 'aviso ok';
-    aviso.innerHTML = `Hay una revisión sin terminar: <b>${esc(previo.proyecto.cliente)}</b>
-      (${r.clips || 0} clips, ${r.errores || 0} errores · ${esc(cuando)}).
-      <button class="btn mini" id="btn-retomar" style="margin-left:8px">Retomar</button>
-      <button class="btn mini fantasma" id="btn-descartar">Descartar</button>`;
-    $('#btn-retomar').addEventListener('click', () => {
-      if (cargarDatos(previo, true)) irA('revision');
+    $('#retomar-datos').innerHTML =
+      `<div class="rd-cliente">${esc(previo.proyecto.cliente || 'Sin nombre')}</div>
+       <div class="rd-meta">revisó ${esc(previo.proyecto.revisor || '—')} · guardado el ${esc(cuando)}</div>
+       <div class="rd-cifras">
+         <div><b>${r.clips || 0}</b><span>reels</span></div>
+         <div><b style="color:var(--verde)">${(r.aprobados || 0) + (r.conErrores || 0)}</b><span>revisados</span></div>
+         <div><b style="color:var(--rojo)">${r.errores || 0}</b><span>errores</span></div>
+       </div>`;
+    $('#modal-retomar').classList.remove('oculto');
+
+    $('#retomar-si').addEventListener('click', () => {
+      $('#modal-retomar').classList.add('oculto');
+      if (cargarDatos(previo, false)) {
+        irA('revision');
+        toast('Retomado. Arrastra los videos si quieres verlos.', 'ok');
+      }
     });
-    $('#btn-descartar').addEventListener('click', () => {
-      localStorage.removeItem(LS_SESION);
-      aviso.className = 'aviso'; aviso.textContent = 'Falta el documento con los guiones.';
+    $('#retomar-descartar').addEventListener('click', () => {
+      $('#modal-retomar').classList.add('oculto');
+      try { localStorage.removeItem(LS_SESION); } catch (e) {}
+      toast('Descartado. Empieza de cero.');
     });
   }
   habilitarPestanas();
+  revisarMontaje();
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', arrancar);

@@ -533,3 +533,38 @@ body.revisando #pie{display:none}
   #pestanas .pest{padding:6px 9px;font-size:11px}
   .marca .sub{display:none}
 }
+
+/* ═══════════ v1.1 · emparejado, nuevo proyecto y aviso de retomar ═══════════ */
+.pest.nuevo{
+  color:var(--texto3);border-color:transparent;opacity:0;pointer-events:none;transition:.2s;
+}
+.pest.nuevo.visible{opacity:1;pointer-events:auto}
+.pest.nuevo:hover{color:var(--rojo);background:rgba(255,92,114,.1)}
+
+/* tabla de emparejado */
+#tabla-emparejado h3{display:flex;align-items:center;gap:10px}
+.emp-alerta{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;
+  background:rgba(255,187,56,.14);color:var(--ambar);padding:3px 9px;border-radius:20px}
+.emp-ok{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;
+  background:rgba(61,220,151,.14);color:var(--verde);padding:3px 9px;border-radius:20px}
+.emp-ayuda{font-size:12px;color:var(--texto2);padding:0 18px 14px;line-height:1.55;border-bottom:1px solid var(--borde)}
+.emp-ayuda b{color:var(--texto)}
+.tabla-emp td{vertical-align:middle}
+.fila-sin td{opacity:.72}
+.sel-emp{width:100%;font-size:12px;padding:6px 9px}
+.conf{font-size:10px;font-weight:600;padding:3px 9px;border-radius:20px;white-space:nowrap;display:inline-block}
+.conf.alta{background:rgba(61,220,151,.14);color:var(--verde)}
+.conf.media{background:rgba(255,187,56,.14);color:var(--ambar)}
+.conf.baja{background:rgba(255,92,114,.14);color:var(--rojo)}
+.conf.nula{background:#1e1e24;color:var(--texto3)}
+.emp-huerfanos{padding:13px 18px;border-top:1px solid var(--borde);font-size:12px;color:var(--texto2);background:#0b0b0e}
+.emp-huerfanos .rc-tag{margin:0 3px}
+
+/* aviso de retomar */
+.retomar-datos{background:#0b0b0e;border:1px solid var(--borde);border-radius:var(--radio-s);padding:15px 17px}
+.rd-cliente{font-size:16px;font-weight:600}
+.rd-meta{font-size:11.5px;color:var(--texto3);margin-top:3px;font-family:var(--mono)}
+.rd-cifras{display:flex;gap:26px;margin-top:13px}
+.rd-cifras div{text-align:center}
+.rd-cifras b{display:block;font-size:20px;font-weight:600;line-height:1.2}
+.rd-cifras span{font-size:9.5px;color:var(--texto3);text-transform:uppercase;letter-spacing:.06em}

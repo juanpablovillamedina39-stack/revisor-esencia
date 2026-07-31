@@ -36,8 +36,26 @@
     <button class="pest" data-vista="reporte" disabled>3 · Reporte</button>
     <button class="pest" data-vista="registro">Registro</button>
     <button class="pest" data-vista="ayuda">?</button>
+    <button class="pest nuevo" id="btn-nuevo" title="Borrar todo y empezar un proyecto nuevo">⟲ Nuevo</button>
   </nav>
 </header>
+
+<!-- ══════════════════ AVISO DE TRABAJO SIN TERMINAR ══════════════════ -->
+<div id="modal-retomar" class="modal-fondo oculto">
+  <div class="modal" style="max-width:480px">
+    <div class="modal-cab"><h3>Tienes una revisión sin terminar</h3></div>
+    <div class="modal-cuerpo">
+      <div id="retomar-datos" class="retomar-datos"></div>
+      <p class="panel-ayuda" style="font-size:12px">Se guardó sola en este navegador. Si la retomas,
+         tendrás que volver a arrastrar los <b>videos</b> (esos no se guardan porque pesan demasiado);
+         el texto, los errores y el progreso siguen ahí.</p>
+    </div>
+    <div class="modal-pie">
+      <button class="btn peligro" id="retomar-descartar">Descartar y empezar de cero</button>
+      <div><button class="btn primario" id="retomar-si">Retomar donde lo dejé</button></div>
+    </div>
+  </div>
+</div>
 
 <!-- ══════════════════ VISTA 1: MONTAJE ══════════════════ -->
 <main id="vista-montaje" class="vista">
@@ -59,7 +77,8 @@
           <div>
             <h2>El guion aprobado <span class="obligatorio">obligatorio</span></h2>
             <p class="paso-ayuda">El <code>.docx</code> de clips. Se leen solo los bloques
-               <strong>«B) Orden final del vídeo»</strong>: ese es el texto contra el que se compara todo.</p>
+               <strong>«B) Orden final del vídeo»</strong>: ese es el texto contra el que se compara todo.
+               Si no lo tienes a mano, puedes pegar el texto más abajo.</p>
           </div>
           <span class="paso-check" id="check-doc">○</span>
         </div>
@@ -74,9 +93,11 @@
         <div class="resumen-carga oculto" id="res-doc"></div>
         <details class="alterna">
           <summary>¿El .docx no se deja leer? Pegar el texto a mano</summary>
-          <p class="paso-ayuda">Pega el documento completo tal cual (o solo los bloques que empiezan por <code>CLIP</code>).
-             Se reconoce la misma estructura.</p>
-          <textarea id="pegado-doc" rows="8" placeholder="CLIP 01 — Título del clip&#10;A) Frases a cortar…&#10;B) Orden final del vídeo&#10;1.  Primera frase…&#10;2.  Segunda frase…"></textarea>
+          <p class="paso-ayuda">Pega el documento completo, o solo los bloques de
+             <strong>«Orden final del vídeo»</strong> de cada clip. Si no llevan cabecera
+             <code>CLIP nn</code>, basta con dejar una <strong>línea en blanco</strong> entre el guion
+             de un reel y el del siguiente.</p>
+          <textarea id="pegado-doc" rows="8" placeholder="CLIP 01 — Título del clip&#10;B) Orden final del vídeo&#10;1.  Primera frase del reel…&#10;2.  Segunda frase…&#10;&#10;CLIP 03 — Otro título&#10;1.  Primera frase de este otro reel…"></textarea>
           <button class="btn" id="btn-pegado-doc">Leer texto pegado</button>
         </details>
       </section>
@@ -87,8 +108,9 @@
           <span class="paso-num">2</span>
           <div>
             <h2>Los subtítulos <span class="obligatorio">obligatorio</span></h2>
-            <p class="paso-ayuda">Todos los <code>.srt</code> de golpe. Se emparejan con el clip por el
-               número del nombre: <code>reel01.srt</code>, <code>clip_03.srt</code>, <code>12.srt</code>…</p>
+            <p class="paso-ayuda">Todos los <code>.srt</code> de golpe. Se emparejan con su guion
+               <strong>comparando el texto</strong>, así que da igual que la numeración del documento
+               no coincida con la de los reels. Abajo podrás revisarlo y corregirlo.</p>
           </div>
           <span class="paso-check" id="check-srt">○</span>
         </div>
@@ -359,6 +381,15 @@
            (<code>reel07.mp4</code> va con <code>reel07.srt</code> y con el <code>CLIP 07</code> del documento).</p>
       </li>
       <li>
+        <h3>Comprueba el emparejado</h3>
+        <p>Debajo aparece una tabla que dice qué guion le tocó a cada reel. El sistema los empareja
+           <b>comparando el texto</b>, no solo el número, porque el documento suele ir salteado
+           (CLIP 01, 03, 05…) y los reels seguidos (reel01, reel02, reel03…).</p>
+        <p>Mira la columna <b>Confianza</b>: si algo sale en ámbar o rojo, corrígelo con el desplegable
+           de la derecha. Un reel <b>sin guion</b> también se puede revisar; solo pierde la comparación
+           automática.</p>
+      </li>
+      <li>
         <h3>Revisa clip por clip</h3>
         <p>A la izquierda está la lista de clips. En el centro, las líneas del subtítulo con su segundo exacto.
            A la derecha, el video: se queda fijo aunque bajes la página, y la línea que está sonando se resalta sola.</p>
@@ -419,6 +450,15 @@
         <tr><td><kbd>Alt</kbd> + <kbd>A</kbd></td><td>aprobar el clip</td></tr>
         <tr><td><kbd>Esc</kbd></td><td>cerrar la ventana de anotación</td></tr>
       </table>
+    </div>
+
+    <div class="ayuda-bloque">
+      <h3>Empezar otro proyecto</h3>
+      <p>El botón <b>⟲ Nuevo</b>, arriba a la derecha, borra todo lo cargado y deja el sistema como recién
+         abierto. Pide confirmación antes. El <b>registro histórico no se toca</b>: las revisiones
+         guardadas siguen ahí.</p>
+      <p>Si cierras sin querer, no pasa nada: al volver a entrar te sale un aviso para retomar donde
+         lo dejaste. Lo único que hay que volver a arrastrar son los videos.</p>
     </div>
 
     <div class="ayuda-bloque aviso-privacidad">
@@ -494,7 +534,7 @@
 <div id="toast" class="toast oculto"></div>
 
 <footer id="pie">
-  <span>REVISOR ESENCIA · v1.0</span>
+  <span>REVISOR ESENCIA · v1.1</span>
   <span class="pie-sep">·</span>
   <span>Desarrollado por <b>Juan Pablo Villa</b> con <b>Claude</b> (Anthropic) — el equipo ideal</span>
 </footer>
