@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>REVISOR ESENCIA · Control de calidad de reels</title>
+<meta name="description" content="Sistema de revisión de subtítulos de reels contra el guion aprobado. Detecta errores segundo a segundo y genera el reporte para el equipo de edición.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/app.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%230b0b0d'/><text y='68' x='50' text-anchor='middle' font-size='54' font-family='sans-serif' font-weight='700' fill='%2338b6ff'>E</text></svg>">
+</head>
+<body>
+
+<!-- ══════════════════ CABECERA ══════════════════ -->
+<header id="cabecera">
+  <div class="marca">
+    <span class="logo">ESENCIA</span>
+    <span class="sub">revisor de reels</span>
+  </div>
+
+  <div id="cabecera-proyecto" class="oculto">
+    <span id="cab-cliente" class="cab-cliente"></span>
+    <span class="cab-sep">·</span>
+    <span id="cab-conteo" class="cab-dato"></span>
+    <div class="barra-progreso" title="Clips revisados">
+      <div id="cab-progreso-relleno"></div>
+    </div>
+    <span id="cab-progreso-txt" class="cab-dato"></span>
+  </div>
+
+  <nav id="pestanas">
+    <button class="pest activa" data-vista="montaje">1 · Montar</button>
+    <button class="pest" data-vista="revision" disabled>2 · Revisar</button>
+    <button class="pest" data-vista="reporte" disabled>3 · Reporte</button>
+    <button class="pest" data-vista="registro">Registro</button>
+    <button class="pest" data-vista="ayuda">?</button>
+  </nav>
+</header>
+
+<!-- ══════════════════ VISTA 1: MONTAJE ══════════════════ -->
+<main id="vista-montaje" class="vista">
+  <div class="montaje-wrap">
+
+    <div class="intro">
+      <h1>Control de calidad de subtítulos</h1>
+      <p>Carga el guion aprobado, los <code>.srt</code> y los videos ya editados.
+         El sistema los empareja solo y te deja revisar clip por clip, segundo a segundo.
+         Nada se sube a internet: todo ocurre dentro de tu navegador.</p>
+    </div>
+
+    <div class="pasos">
+
+      <!-- PASO 1 -->
+      <section class="paso" id="paso-doc">
+        <div class="paso-cab">
+          <span class="paso-num">1</span>
+          <div>
+            <h2>El guion aprobado <span class="obligatorio">obligatorio</span></h2>
+            <p class="paso-ayuda">El <code>.docx</code> de clips. Se leen solo los bloques
+               <strong>«B) Orden final del vídeo»</strong>: ese es el texto contra el que se compara todo.</p>
+          </div>
+          <span class="paso-check" id="check-doc">○</span>
+        </div>
+        <div class="zona-drop" id="drop-doc">
+          <input type="file" id="input-doc" accept=".docx" hidden>
+          <div class="drop-cara">
+            <span class="drop-icono">📄</span>
+            <span class="drop-txt">Arrastra el <strong>.docx</strong> aquí o haz clic para buscarlo</span>
+            <span class="drop-nota">Formato ESENCIA · VERSIÓN EDITOR</span>
+          </div>
+        </div>
+        <div class="resumen-carga oculto" id="res-doc"></div>
+        <details class="alterna">
+          <summary>¿El .docx no se deja leer? Pegar el texto a mano</summary>
+          <p class="paso-ayuda">Pega el documento completo tal cual (o solo los bloques que empiezan por <code>CLIP</code>).
+             Se reconoce la misma estructura.</p>
+          <textarea id="pegado-doc" rows="8" placeholder="CLIP 01 — Título del clip&#10;A) Frases a cortar…&#10;B) Orden final del vídeo&#10;1.  Primera frase…&#10;2.  Segunda frase…"></textarea>
+          <button class="btn" id="btn-pegado-doc">Leer texto pegado</button>
+        </details>
+      </section>
+
+      <!-- PASO 2 -->
+      <section class="paso" id="paso-srt">
+        <div class="paso-cab">
+          <span class="paso-num">2</span>
+          <div>
+            <h2>Los subtítulos <span class="obligatorio">obligatorio</span></h2>
+            <p class="paso-ayuda">Todos los <code>.srt</code> de golpe. Se emparejan con el clip por el
+               número del nombre: <code>reel01.srt</code>, <code>clip_03.srt</code>, <code>12.srt</code>…</p>
+          </div>
+          <span class="paso-check" id="check-srt">○</span>
+        </div>
+        <div class="zona-drop" id="drop-srt">
+          <input type="file" id="input-srt" accept=".srt,.vtt" multiple hidden>
+          <div class="drop-cara">
+            <span class="drop-icono">💬</span>
+            <span class="drop-txt">Arrastra los <strong>.srt</strong> aquí (todos juntos)</span>
+            <span class="drop-nota">También acepta .vtt</span>
+          </div>
+        </div>
+        <div class="resumen-carga oculto" id="res-srt"></div>
+      </section>
+
+      <!-- PASO 3 -->
+      <section class="paso" id="paso-video">
+        <div class="paso-cab">
+          <span class="paso-num">3</span>
+          <div>
+            <h2>Los videos editados <span class="opcional">recomendado</span></h2>
+            <p class="paso-ayuda">Los <code>.mp4</code> ya montados. Se quedan en tu computador —
+               nunca viajan a la nube y no se guardan en el registro.</p>
+          </div>
+          <span class="paso-check" id="check-video">○</span>
+        </div>
+        <div class="zona-drop" id="drop-video">
+          <input type="file" id="input-video" accept="video/*" multiple hidden>
+          <div class="drop-cara">
+            <span class="drop-icono">🎬</span>
+            <span class="drop-txt">Arrastra los <strong>videos</strong> aquí (todos juntos)</span>
+            <span class="drop-nota">mp4 · mov · webm</span>
+          </div>
+        </div>
+        <div class="resumen-carga oculto" id="res-video"></div>
+      </section>
+
+      <!-- PASO 4 -->
+      <section class="paso" id="paso-datos">
+        <div class="paso-cab">
+          <span class="paso-num">4</span>
+          <div>
+            <h2>Datos de la revisión</h2>
+            <p class="paso-ayuda">Para que el reporte quede bien nombrado en el registro.</p>
+          </div>
+          <span class="paso-check" id="check-datos">○</span>
+        </div>
+        <div class="campos">
+          <label>Cliente / entrevista
+            <input type="text" id="in-cliente" placeholder="Gloria Bravo">
+          </label>
+          <label>Quién revisa
+            <input type="text" id="in-revisor" placeholder="Nombre del revisor">
+          </label>
+          <label>Estilo ESENCIA
+            <select id="in-estilo">
+              <option value="AUTORITAS">Autoritas</option>
+              <option value="IMPULSO">Impulso</option>
+              <option value="VANGUARDIA">Vanguardia</option>
+              <option value="CRITERIO">Criterio</option>
+              <option value="MAGNETISMO" selected>Magnetismo</option>
+              <option value="MAGNETISMO_CALIDO">Magnetismo cálido</option>
+              <option value="RAIZ">Raíz</option>
+            </select>
+          </label>
+          <label>Fecha
+            <input type="date" id="in-fecha">
+          </label>
+        </div>
+      </section>
+
+    </div>
+
+    <div class="montaje-pie">
+      <div id="montaje-aviso" class="aviso"></div>
+      <div class="montaje-botones">
+        <button class="btn fantasma" id="btn-demo">Ver un ejemplo de prueba</button>
+        <button class="btn primario grande" id="btn-empezar" disabled>Empezar la revisión →</button>
+      </div>
+    </div>
+
+    <div class="emparejado oculto" id="tabla-emparejado"></div>
+  </div>
+</main>
+
+<!-- ══════════════════ VISTA 2: REVISIÓN ══════════════════ -->
+<main id="vista-revision" class="vista oculto">
+  <div class="rev-grid">
+
+    <!-- Lista de clips -->
+    <aside id="lista-clips">
+      <div class="lista-cab">
+        <input type="search" id="buscar-clip" placeholder="Buscar clip…">
+        <div class="filtros">
+          <button class="chip activa" data-filtro="todos">Todos</button>
+          <button class="chip" data-filtro="pendiente">Pendientes</button>
+          <button class="chip" data-filtro="errores">Con errores</button>
+          <button class="chip" data-filtro="aprobado">Aprobados</button>
+        </div>
+      </div>
+      <div id="clips-scroll"></div>
+    </aside>
+
+    <!-- Centro -->
+    <section id="centro">
+      <div id="centro-cab">
+        <div class="cc-titulo">
+          <h2 id="clip-titulo">—</h2>
+          <div id="clip-meta" class="cc-meta"></div>
+        </div>
+        <div class="cc-acciones">
+          <button class="btn mini" id="btn-anterior" title="Clip anterior (Alt + ↑)">↑ Anterior</button>
+          <button class="btn mini" id="btn-siguiente" title="Clip siguiente (Alt + ↓)">Siguiente ↓</button>
+          <button class="btn mini estado-btn" id="btn-aprobar" title="Marcar este clip como aprobado">✓ Aprobar clip</button>
+          <button class="btn mini estado-btn" id="btn-rehacer" title="Marcar que este clip necesita arreglos">⚠ Necesita arreglos</button>
+        </div>
+      </div>
+
+      <div id="centro-scroll">
+
+        <!-- Auditoría automática -->
+        <div class="tarjeta" id="tarjeta-auditoria">
+          <div class="tarjeta-cab">
+            <h3>Auditoría automática <span class="pista">subtítulo contra guion aprobado</span></h3>
+            <div class="tarjeta-acciones">
+              <button class="btn mini" id="btn-ver-guion">Ver el guion del clip</button>
+              <button class="btn mini" id="btn-anotar-todo">Anotar todo como error</button>
+            </div>
+          </div>
+          <div id="auditoria-resumen" class="audit-resumen"></div>
+          <div id="auditoria-lista" class="audit-lista"></div>
+          <div id="guion-panel" class="guion-panel oculto"></div>
+        </div>
+
+        <!-- Instrucciones cortas -->
+        <div class="instruc">
+          <span><b>Clic en el timecode</b> → el video salta a ese segundo.</span>
+          <span><b>Clic en una palabra</b> → la anotas como error.</span>
+          <span><b>Barra espaciadora</b> → play / pausa.</span>
+          <span>La línea que suena ahora se resalta sola.</span>
+        </div>
+
+        <!-- Líneas del SRT -->
+        <div id="lineas"></div>
+
+        <!-- Notas del clip -->
+        <div class="tarjeta">
+          <div class="tarjeta-cab"><h3>Nota general del clip <span class="pista">opcional</span></h3></div>
+          <textarea id="nota-clip" rows="3" placeholder="Algo que aplique a todo el clip: música, corte, encuadre, ritmo…"></textarea>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- Panel derecho -->
+    <aside id="panel">
+      <div id="panel-sticky">
+
+        <div class="prev-caja">
+          <div id="video-caja">
+            <video id="video" playsinline preload="metadata"></video>
+            <div id="sin-video" class="sin-video">
+              <span>🎬</span>
+              <p>Sin video para este clip</p>
+              <button class="btn mini" id="btn-cargar-video-clip">Cargar el video de este clip</button>
+              <input type="file" id="input-video-clip" accept="video/*" hidden>
+            </div>
+            <div id="overlay-sub" class="overlay-sub"></div>
+          </div>
+
+          <div class="prev-controles">
+            <button class="btn ctrl" id="btn-play" title="Play / Pausa (barra espaciadora)">▶</button>
+            <button class="btn ctrl" id="btn-atras" title="Atrás 2 s (←)">−2s</button>
+            <button class="btn ctrl" id="btn-adelante" title="Adelante 2 s (→)">+2s</button>
+            <span id="tiempo" class="tiempo">0:00 / 0:00</span>
+            <label class="switch" title="Seguir la línea que suena">
+              <input type="checkbox" id="chk-autoscroll" checked><span>seguir</span>
+            </label>
+          </div>
+          <div class="linea-tiempo" id="linea-tiempo"><div id="lt-relleno"></div><div id="lt-marcas"></div></div>
+        </div>
+
+        <div class="panel-bloque">
+          <div class="panel-cab">
+            <h4>Sincronía</h4>
+            <span class="pista">desfase de este reel</span>
+          </div>
+          <div class="sync-fila">
+            <button class="btn ctrl" id="sync-menos">−0.1</button>
+            <input type="number" id="sync-valor" step="0.05" value="0">
+            <button class="btn ctrl" id="sync-mas">+0.1</button>
+            <span class="unidad">s</span>
+          </div>
+          <div class="sync-botones">
+            <button class="btn mini acento" id="btn-calibrar">Calibrar con el video</button>
+            <button class="btn mini" id="btn-sync-todos">Aplicar a todos</button>
+            <button class="btn mini" id="btn-sync-cero">Reiniciar</button>
+          </div>
+          <p class="panel-ayuda">Pausa el video justo donde empieza una frase, selecciona esa línea
+             y pulsa <b>Calibrar</b>: los subtítulos se anclan a ese punto.
+             <span class="acento-txt">+</span> retrasa · <span class="acento-txt">−</span> adelanta.</p>
+        </div>
+
+        <div class="panel-bloque">
+          <div class="panel-cab">
+            <h4>Errores de este clip</h4>
+            <span id="conteo-errores-clip" class="badge">0</span>
+          </div>
+          <div id="errores-clip" class="errores-clip"></div>
+          <button class="btn mini ancho" id="btn-error-libre">+ Anotar error en el segundo actual</button>
+        </div>
+
+      </div>
+    </aside>
+  </div>
+</main>
+
+<!-- ══════════════════ VISTA 3: REPORTE ══════════════════ -->
+<main id="vista-reporte" class="vista oculto">
+  <div class="rep-wrap">
+    <div class="rep-cab">
+      <div>
+        <h1>Reporte para el equipo</h1>
+        <p id="rep-sub" class="rep-sub"></p>
+      </div>
+      <div class="rep-botones">
+        <button class="btn" id="btn-exp-csv">Descargar CSV</button>
+        <button class="btn" id="btn-exp-html">Descargar reporte HTML</button>
+        <button class="btn" id="btn-exp-json">Guardar en el registro (JSON)</button>
+        <button class="btn primario" id="btn-copiar-texto">Copiar como texto</button>
+      </div>
+    </div>
+    <div id="rep-tarjetas" class="rep-tarjetas"></div>
+    <div id="rep-tabla"></div>
+  </div>
+</main>
+
+<!-- ══════════════════ VISTA 4: REGISTRO ══════════════════ -->
+<main id="vista-registro" class="vista oculto">
+  <div class="reg-wrap">
+    <div class="rep-cab">
+      <div>
+        <h1>Registro histórico</h1>
+        <p class="rep-sub">Todas las revisiones hechas en este navegador, más las que subas al repositorio.
+           Se guarda el texto y los errores — nunca los videos.</p>
+      </div>
+      <div class="rep-botones">
+        <input type="file" id="input-registro" accept=".json" hidden multiple>
+        <button class="btn" id="btn-importar-registro">Cargar un registro (.json)</button>
+        <button class="btn" id="btn-exportar-todo">Exportar todo el historial</button>
+      </div>
+    </div>
+    <div id="reg-lista"></div>
+  </div>
+</main>
+
+<!-- ══════════════════ VISTA 5: AYUDA ══════════════════ -->
+<main id="vista-ayuda" class="vista oculto">
+  <div class="ayuda-wrap">
+    <h1>Cómo se usa esto</h1>
+    <p class="ayuda-lead">Cinco minutos de lectura y ya puedes revisar. No hay que instalar nada
+       ni saber de edición: solo leer con atención y marcar lo que esté mal.</p>
+
+    <ol class="ayuda-pasos">
+      <li>
+        <h3>Monta la revisión</h3>
+        <p>En la pestaña <b>1 · Montar</b> arrastra tres cosas: el documento <code>.docx</code> con los guiones,
+           todos los <code>.srt</code>, y todos los videos. El sistema los empareja solo por el número del nombre
+           (<code>reel07.mp4</code> va con <code>reel07.srt</code> y con el <code>CLIP 07</code> del documento).</p>
+      </li>
+      <li>
+        <h3>Revisa clip por clip</h3>
+        <p>A la izquierda está la lista de clips. En el centro, las líneas del subtítulo con su segundo exacto.
+           A la derecha, el video: se queda fijo aunque bajes la página, y la línea que está sonando se resalta sola.</p>
+      </li>
+      <li>
+        <h3>Empieza por la auditoría automática</h3>
+        <p>Arriba del todo el sistema ya comparó el subtítulo con el guion aprobado y te dice qué palabras
+           faltan, cuáles sobran y cuáles cambiaron de tilde. Cada aviso trae su segundo exacto.
+           Confirma las que sean error de verdad con un clic.</p>
+      </li>
+      <li>
+        <h3>Anota lo que la máquina no ve</h3>
+        <p>Clic en cualquier palabra del subtítulo para anotarla. Eliges el tipo de error, escribes cómo debería
+           quedar y listo. También puedes anotar en el segundo exacto en el que está el video con el botón
+           <b>+ Anotar error en el segundo actual</b>.</p>
+        <ul class="tipos-lista">
+          <li><span class="pt ort"></span><b>Ortografía</b> — tildes, letras cambiadas, mayúsculas.</li>
+          <li><span class="pt ctx"></span><b>Fuera de contexto</b> — la palabra existe pero no es la que se dijo.</li>
+          <li><span class="pt ile"></span><b>No se entiende</b> — audio confuso o transcripción ilegible.</li>
+          <li><span class="pt falta"></span><b>Falta subtítulo</b> — se habla y no aparece texto.</li>
+          <li><span class="pt sync"></span><b>Desincronizado</b> — el texto va antes o después de la voz.</li>
+          <li><span class="pt clave"></span><b>Palabra resaltada</b> — el color está en la palabra equivocada. <em>Solo aparece en los reels que llevan resalte.</em></li>
+          <li><span class="pt otro"></span><b>Otro…</b> — para todo lo demás. Le pones el nombre que quieras.</li>
+        </ul>
+      </li>
+      <li>
+        <h3>¿Y si el error no encaja en ningún tipo?</h3>
+        <p>Elige <b>Otro…</b> y escribe cómo se llama ese error: <em>música tapa la voz</em>, <em>corte brusco</em>,
+           <em>encuadre torcido</em>, <em>logo mal puesto</em>, lo que sea. Esa etiqueta queda guardada y en el
+           siguiente error la tienes a un clic, así todo el equipo la nombra igual y el reporte sale ordenado.</p>
+      </li>
+      <li>
+        <h3>Marca el clip y sigue</h3>
+        <p><b>✓ Aprobar clip</b> si está limpio, <b>⚠ Necesita arreglos</b> si tiene errores.
+           El progreso se guarda solo: puedes cerrar y volver mañana.</p>
+      </li>
+      <li>
+        <h3>Entrega el reporte</h3>
+        <p>En <b>3 · Reporte</b> tienes todo junto: clip, segundo exacto, tipo de error, qué dice y qué debería decir.
+           Descárgalo en CSV (para Excel/Sheets), en HTML (para mandar por correo) o cópialo como texto plano
+           para pegarlo en WhatsApp o Slack.</p>
+      </li>
+    </ol>
+
+    <div class="ayuda-bloque">
+      <h3>Si los subtítulos van desfasados</h3>
+      <p>Pasa cuando el <code>.srt</code> se generó sobre otro punto de corte. Se arregla en 10 segundos:
+         pausa el video justo donde empieza una frase, haz clic en esa línea para seleccionarla y pulsa
+         <b>Calibrar con el video</b>. Si todos los reels tienen el mismo desfase, pulsa <b>Aplicar a todos</b>.</p>
+    </div>
+
+    <div class="ayuda-bloque">
+      <h3>Atajos de teclado</h3>
+      <table class="tabla-atajos">
+        <tr><td><kbd>espacio</kbd></td><td>play / pausa</td></tr>
+        <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>2 segundos atrás / adelante</td></tr>
+        <tr><td><kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></td><td>clip anterior / siguiente</td></tr>
+        <tr><td><kbd>Alt</kbd> + <kbd>A</kbd></td><td>aprobar el clip</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>cerrar la ventana de anotación</td></tr>
+      </table>
+    </div>
+
+    <div class="ayuda-bloque aviso-privacidad">
+      <h3>Privacidad</h3>
+      <p>Todo ocurre dentro de tu navegador. Ni los videos ni el documento se suben a ningún servidor.
+         El registro histórico guarda solo texto: clips, líneas de subtítulo y errores anotados.</p>
+    </div>
+  </div>
+</main>
+
+<!-- ══════════════════ MODAL DE ANOTACIÓN ══════════════════ -->
+<div id="modal-fondo" class="modal-fondo oculto">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
+    <div class="modal-cab">
+      <h3 id="modal-titulo">Anotar un error</h3>
+      <button class="cerrar" id="modal-cerrar" aria-label="Cerrar">×</button>
+    </div>
+    <div class="modal-cuerpo">
+      <div class="modal-contexto">
+        <span class="mc-clip" id="mc-clip"></span>
+        <span class="mc-tc" id="mc-tc"></span>
+      </div>
+      <div class="modal-frase" id="mc-frase"></div>
+
+      <label class="ml">Tipo de error</label>
+      <div class="tipos" id="modal-tipos">
+        <button class="tipo ort" data-tipo="ORT">Ortografía</button>
+        <button class="tipo ctx" data-tipo="CTX">Fuera de contexto</button>
+        <button class="tipo ile" data-tipo="ILE">No se entiende</button>
+        <button class="tipo falta" data-tipo="FALTA">Falta subtítulo</button>
+        <button class="tipo sync" data-tipo="SYNC">Desincronizado</button>
+        <button class="tipo clave oculto" data-tipo="CLAVE" id="tipo-clave">Palabra resaltada</button>
+        <button class="tipo otro" data-tipo="OTRO">Otro…</button>
+      </div>
+
+      <div id="modal-otro" class="modal-otro oculto">
+        <label class="ml">¿Qué tipo de error es? <span class="pista">ponle nombre y quedará guardado para reutilizarlo</span>
+          <input type="text" id="mc-tipo-libre" placeholder="Corte brusco, música tapa la voz, encuadre, emoji de más…" maxlength="40">
+        </label>
+        <div class="chips-tipos" id="mc-tipo-chips"></div>
+      </div>
+
+      <div class="modal-cols">
+        <label class="ml">Dice
+          <input type="text" id="mc-dice" placeholder="palabra o frase tal como aparece">
+        </label>
+        <label class="ml">Debería decir
+          <input type="text" id="mc-debe" placeholder="cómo tiene que quedar">
+        </label>
+      </div>
+
+      <label class="ml">Nota para el editor <span class="pista">opcional</span>
+        <textarea id="mc-nota" rows="2" placeholder="Cualquier detalle que ayude a arreglarlo rápido"></textarea>
+      </label>
+
+      <label class="ml">Gravedad</label>
+      <div class="gravedad" id="modal-gravedad">
+        <button class="grav alta" data-grav="alta">Alta · hay que arreglarlo</button>
+        <button class="grav media activa" data-grav="media">Media</button>
+        <button class="grav baja" data-grav="baja">Baja · detalle</button>
+      </div>
+    </div>
+    <div class="modal-pie">
+      <button class="btn peligro" id="mc-borrar">Borrar este error</button>
+      <div>
+        <button class="btn" id="mc-cancelar">Cancelar</button>
+        <button class="btn primario" id="mc-guardar">Guardar error</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast oculto"></div>
+
+<footer id="pie">
+  <span>REVISOR ESENCIA · v1.0</span>
+  <span class="pie-sep">·</span>
+  <span>Desarrollado por <b>Juan Pablo Villa</b> con <b>Claude</b> (Anthropic) — el equipo ideal</span>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
